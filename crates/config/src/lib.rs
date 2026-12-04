@@ -782,6 +782,8 @@ pub struct TaskConfig {
     pub cleanup_canceled_instances_daily_task_id: String,
     pub cleanup_canceled_instances_daily_cron: String,
     pub cleanup_canceled_instances_grace_days: i64,
+    /// When false, the scheduled cleanup runs as a dry run and deletes nothing.
+    pub cleanup_canceled_instances_execute: bool,
     pub worker_wait_seconds: i32,
     pub worker_visibility_timeout: i32,
     pub worker_max_messages: i32,
@@ -817,6 +819,10 @@ impl Default for TaskConfig {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(TASKS_CLEANUP_CANCELED_INSTANCES_GRACE_DAYS_DEFAULT),
+            cleanup_canceled_instances_execute: std::env::var(
+                "TASKS_CLEANUP_CANCELED_INSTANCES_EXECUTE",
+            )
+            .is_ok_and(|value| value == "true"),
             worker_wait_seconds: std::env::var("TASKS_WORKER_WAIT_SECONDS")
                 .ok()
                 .and_then(|v| v.parse().ok())
@@ -1472,6 +1478,7 @@ mod tests {
         std::env::remove_var("TASKS_PORT");
         std::env::remove_var("TASKS_CLEANUP_CANCELED_INSTANCES_DAILY_CRON");
         std::env::remove_var("TASKS_CLEANUP_CANCELED_INSTANCES_GRACE_DAYS");
+        std::env::remove_var("TASKS_CLEANUP_CANCELED_INSTANCES_EXECUTE");
         std::env::remove_var("TASKS_WORKER_WAIT_SECONDS");
         std::env::remove_var("TASKS_WORKER_VISIBILITY_TIMEOUT");
         std::env::remove_var("TASKS_WORKER_MAX_MESSAGES");
@@ -1479,6 +1486,7 @@ mod tests {
 
         let cfg = TaskConfig::default();
         assert!(!cfg.enabled);
+        assert!(!cfg.cleanup_canceled_instances_execute);
         assert!(cfg.aws_region.is_none());
         assert_eq!(cfg.scheduler_group, "default");
         assert_eq!(
@@ -1570,6 +1578,39 @@ mod tests {
         std::env::remove_var("TASKS_WORKER_VISIBILITY_TIMEOUT");
         std::env::remove_var("TASKS_WORKER_MAX_MESSAGES");
         std::env::remove_var("TASKS_WORKER_MAX_CONCURRENCY");
+    }
+}
+
+#[cfg(test)]
+mod cleanup_canceled_instances_config_tests {
+    use super::TaskConfig;
+
+    #[test]
+    #[serial_test::serial]
+    fn execution_requires_explicit_true() {
+        // Why: the cleanup purges agent volumes, so execution must be opt-in.
+        // Given: the execute variable is unset or set to various values.
+        let previous = std::env::var_os("TASKS_CLEANUP_CANCELED_INSTANCES_EXECUTE");
+        std::env::remove_var("TASKS_CLEANUP_CANCELED_INSTANCES_EXECUTE");
+        // When: the task config is loaded.
+        let unset = TaskConfig::default().cleanup_canceled_instances_execute;
+        let values = ["true", "false", "TRUE", "1", "yes", ""];
+        let actual: Vec<_> = values
+            .iter()
+            .map(|value| {
+                std::env::set_var("TASKS_CLEANUP_CANCELED_INSTANCES_EXECUTE", value);
+                TaskConfig::default().cleanup_canceled_instances_execute
+            })
+            .collect();
+
+        match previous {
+            Some(value) => std::env::set_var("TASKS_CLEANUP_CANCELED_INSTANCES_EXECUTE", value),
+            None => std::env::remove_var("TASKS_CLEANUP_CANCELED_INSTANCES_EXECUTE"),
+        }
+
+        // Then: only the exact value "true" enables execution.
+        assert!(!unset);
+        assert_eq!(actual, [true, false, false, false, false, false]);
     }
 }
 

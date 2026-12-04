@@ -554,6 +554,7 @@ pub async fn ensure_daily_cleanup_task(task_config: &config::TaskConfig) -> anyh
         task_config.cleanup_canceled_instances_daily_task_id.clone(),
         task_config.cleanup_canceled_instances_daily_cron.clone(),
         task_config.cleanup_canceled_instances_grace_days,
+        task_config.cleanup_canceled_instances_execute,
     )
     .context("invalid TASKS_CLEANUP_CANCELED_INSTANCES_DAILY_TASK_ID")?;
 
