@@ -782,8 +782,8 @@ pub struct TaskConfig {
     pub cleanup_canceled_instances_daily_task_id: String,
     pub cleanup_canceled_instances_daily_cron: String,
     pub cleanup_canceled_instances_grace_days: i64,
-    /// When false, the scheduled cleanup runs as a dry run and deletes nothing.
-    pub cleanup_canceled_instances_execute: bool,
+    /// When true, the scheduled cleanup only logs what it would delete.
+    pub cleanup_canceled_instances_dry_run: bool,
     pub worker_wait_seconds: i32,
     pub worker_visibility_timeout: i32,
     pub worker_max_messages: i32,
@@ -819,10 +819,10 @@ impl Default for TaskConfig {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(TASKS_CLEANUP_CANCELED_INSTANCES_GRACE_DAYS_DEFAULT),
-            cleanup_canceled_instances_execute: std::env::var(
-                "TASKS_CLEANUP_CANCELED_INSTANCES_EXECUTE",
+            cleanup_canceled_instances_dry_run: std::env::var(
+                "TASKS_CLEANUP_CANCELED_INSTANCES_DRY_RUN",
             )
-            .is_ok_and(|value| value == "true"),
+            .map_or(true, |value| value != "false"),
             worker_wait_seconds: std::env::var("TASKS_WORKER_WAIT_SECONDS")
                 .ok()
                 .and_then(|v| v.parse().ok())
@@ -1478,7 +1478,7 @@ mod tests {
         std::env::remove_var("TASKS_PORT");
         std::env::remove_var("TASKS_CLEANUP_CANCELED_INSTANCES_DAILY_CRON");
         std::env::remove_var("TASKS_CLEANUP_CANCELED_INSTANCES_GRACE_DAYS");
-        std::env::remove_var("TASKS_CLEANUP_CANCELED_INSTANCES_EXECUTE");
+        std::env::remove_var("TASKS_CLEANUP_CANCELED_INSTANCES_DRY_RUN");
         std::env::remove_var("TASKS_WORKER_WAIT_SECONDS");
         std::env::remove_var("TASKS_WORKER_VISIBILITY_TIMEOUT");
         std::env::remove_var("TASKS_WORKER_MAX_MESSAGES");
@@ -1486,7 +1486,7 @@ mod tests {
 
         let cfg = TaskConfig::default();
         assert!(!cfg.enabled);
-        assert!(!cfg.cleanup_canceled_instances_execute);
+        assert!(cfg.cleanup_canceled_instances_dry_run);
         assert!(cfg.aws_region.is_none());
         assert_eq!(cfg.scheduler_group, "default");
         assert_eq!(
@@ -1587,30 +1587,30 @@ mod cleanup_canceled_instances_config_tests {
 
     #[test]
     #[serial_test::serial]
-    fn execution_requires_explicit_true() {
-        // Why: the cleanup purges agent volumes, so execution must be opt-in.
-        // Given: the execute variable is unset or set to various values.
-        let previous = std::env::var_os("TASKS_CLEANUP_CANCELED_INSTANCES_EXECUTE");
-        std::env::remove_var("TASKS_CLEANUP_CANCELED_INSTANCES_EXECUTE");
+    fn dry_run_is_disabled_only_by_explicit_false() {
+        // Why: the cleanup purges agent volumes, so deleting must be opt-in.
+        // Given: the dry-run variable is unset or set to various values.
+        let previous = std::env::var_os("TASKS_CLEANUP_CANCELED_INSTANCES_DRY_RUN");
+        std::env::remove_var("TASKS_CLEANUP_CANCELED_INSTANCES_DRY_RUN");
         // When: the task config is loaded.
-        let unset = TaskConfig::default().cleanup_canceled_instances_execute;
-        let values = ["true", "false", "TRUE", "1", "yes", ""];
+        let unset = TaskConfig::default().cleanup_canceled_instances_dry_run;
+        let values = ["false", "true", "FALSE", "0", "no", ""];
         let actual: Vec<_> = values
             .iter()
             .map(|value| {
-                std::env::set_var("TASKS_CLEANUP_CANCELED_INSTANCES_EXECUTE", value);
-                TaskConfig::default().cleanup_canceled_instances_execute
+                std::env::set_var("TASKS_CLEANUP_CANCELED_INSTANCES_DRY_RUN", value);
+                TaskConfig::default().cleanup_canceled_instances_dry_run
             })
             .collect();
 
         match previous {
-            Some(value) => std::env::set_var("TASKS_CLEANUP_CANCELED_INSTANCES_EXECUTE", value),
-            None => std::env::remove_var("TASKS_CLEANUP_CANCELED_INSTANCES_EXECUTE"),
+            Some(value) => std::env::set_var("TASKS_CLEANUP_CANCELED_INSTANCES_DRY_RUN", value),
+            None => std::env::remove_var("TASKS_CLEANUP_CANCELED_INSTANCES_DRY_RUN"),
         }
 
-        // Then: only the exact value "true" enables execution.
-        assert!(!unset);
-        assert_eq!(actual, [true, false, false, false, false, false]);
+        // Then: only the exact value "false" disables the dry run.
+        assert!(unset);
+        assert_eq!(actual, [false, true, true, true, true, true]);
     }
 }
 

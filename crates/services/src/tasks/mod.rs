@@ -135,14 +135,14 @@ pub fn daily_cleanup_canceled_instances_request(
     task_id: String,
     cron: String,
     grace_days: i64,
-    execute: bool,
+    dry_run: bool,
 ) -> anyhow::Result<ScheduledTaskRequest> {
     Ok(ScheduledTaskRequest {
         task_id: TaskId::new(task_id)?,
         schedule: ScheduleSpec::Cron(cron),
         payload: TaskPayload::CleanupCanceledInstances(CleanupCanceledInstancesTaskPayload {
             grace_days,
-            dry_run: !execute,
+            dry_run,
         }),
     })
 }
@@ -267,7 +267,7 @@ mod tests {
             config::TASKS_CLEANUP_CANCELED_INSTANCES_DAILY_TASK_ID_DEFAULT.to_string(),
             CLEANUP_CANCELED_INSTANCES_DAILY_CRON_UTC.to_string(),
             CLEANUP_CANCELED_INSTANCES_DEFAULT_GRACE_DAYS,
-            true,
+            false,
         )
         .unwrap();
         assert_eq!(
@@ -292,16 +292,16 @@ mod tests {
     }
 
     #[test]
-    fn test_daily_cleanup_request_is_dry_run_without_execute() {
+    fn test_daily_cleanup_request_keeps_dry_run() {
         // Why: deleting an instance purges its volumes, so the scheduled cleanup
-        // must only report what it would delete unless an operator enables execution.
-        // Given: execution is not enabled.
+        // must only report what it would delete while dry run is configured.
+        // Given: dry run is configured.
         // When: the daily cleanup request is built.
         let req = daily_cleanup_canceled_instances_request(
             config::TASKS_CLEANUP_CANCELED_INSTANCES_DAILY_TASK_ID_DEFAULT.to_string(),
             CLEANUP_CANCELED_INSTANCES_DAILY_CRON_UTC.to_string(),
             CLEANUP_CANCELED_INSTANCES_DEFAULT_GRACE_DAYS,
-            false,
+            true,
         )
         .unwrap();
         // Then: the scheduled payload is a dry run.
